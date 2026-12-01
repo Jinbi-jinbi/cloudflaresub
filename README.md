@@ -29,7 +29,9 @@
 cloudflaresub/
 ├─ src/
 │  ├─ worker.js      # Worker 入口（API + 订阅输出）
-│  └─ core.js        # 解析/渲染核心函数（测试使用）
+│  ├─ core.js        # 解析/渲染核心函数（测试使用）
+│  ├─ combined.js    # 聚合订阅抓取/解析/合并/渲染
+│  └─ combinedPage.js # 场景规则页面
 ├─ public/           # 前端静态资源
 ├─ tests/smoke.mjs   # Smoke test
 ├─ wrangler.toml
@@ -158,6 +160,75 @@ cloudflaresub/
 ```bash
 curl "https://<worker>/sub/<id>?target=clash&token=<SUB_ACCESS_TOKEN>"
 ```
+
+## 聚合订阅（可选）
+
+同一个 Worker 还可以把「Cloudflare 优选 IP 的 VMess 订阅」与「3X-UI 的 Mihomo 订阅」合并成一份可直接导入 Clash Verge Rev / Mihomo 的配置：
+
+```text
+GET /combined/:token
+GET /combined/:token/ui
+```
+
+- `/combined/:token` 返回 `text/yaml; charset=utf-8`。
+- `/combined/:token/ui` 是场景化规则页面，可选「看视频 / 下载 / 全部 / 最小」预设，也可自由勾选规则。
+- 节点固定来自两处：VMess 源全部保留，3X-UI 源只保留 VLESS + Hysteria2，并过滤掉 3X-UI 里的 VMess。
+- 目标节点数：50 个 `VMess-US-01..50` + `VLESS-LA-REALITY` + `HY2-LA-UDP`。实际数量与 `EXPECTED_VMESS_COUNT` 不一致时会在 `Warning` 响应头里说明，不会静默丢节点。
+- 输出包含 `🚀 节点选择`、`♻️ 自动选择`（url-test）、`VMess 优选 IP`、`VLESS Reality`、`Hysteria2 UDP` 策略组。
+
+### 环境变量 / Secrets
+
+在 Worker 的 `Settings -> Variables and Secrets` 中添加：
+
+| 名称 | 类型 | 说明 |
+| --- | --- | --- |
+| `COMBINED_VMESS_SUB_URL` | Secret | 优选 IP VMess 订阅地址（必须是 HTTPS） |
+| `COMBINED_XUI_SUB_URL` | Secret | 3X-UI Mihomo 订阅地址（必须是 HTTPS） |
+| `COMBINED_SUB_TOKEN` | Secret | `/combined/:token` 的访问令牌，建议随机生成 |
+| `EXPECTED_VMESS_COUNT` | Text | 预期 VMess 数量，默认 `50` |
+| `COMBINED_FETCH_TIMEOUT_MS` | Text | 单源请求超时，默认 `10000` |
+| `COMBINED_MAX_RESPONSE_BYTES` | Text | 单源响应体上限，默认 `2097152`（2 MiB） |
+| `COMBINED_CACHE_TTL_SECONDS` | Text | 内存缓存秒数，默认 `300`，设为 `0` 关闭 |
+
+命令行方式：
+
+```bash
+npx wrangler secret put COMBINED_VMESS_SUB_URL
+npx wrangler secret put COMBINED_XUI_SUB_URL
+npx wrangler secret put COMBINED_SUB_TOKEN
+# 可选，作为普通变量写在 wrangler.toml 或 Dashboard
+npx wrangler secret put EXPECTED_VMESS_COUNT
+npm run deploy
+```
+
+本地开发时把同样的键写进 `.dev.vars`（已在 `.gitignore` 中）。
+
+### 场景规则
+
+`/combined/:token/ui` 生成的链接形如：
+
+```text
+/combined/<token>?selectedRules=["Streaming","Youtube","Bilibili","AI Services","Non-China","Location:CN","Private"]&name=看视频
+```
+
+`selectedRules` 只接受页面内置的规则分类；未知项会被忽略。`name` 只用于 `Content-Disposition` 文件名，不参与缓存。
+
+### 错误与安全
+
+- 缺少配置：`500`；token 错误：`403`；订阅源 HTTP/网络/解析失败：`502`。
+- 只允许 `https://`，拒绝 `localhost`、`.local`、私网/回环 IP 字面量。
+- 单源请求有超时和响应体大小上限；失败不会输出“看似成功但缺节点”的订阅。
+- 不记录订阅 URL、UUID、密码或 token。
+- 内存缓存按 Worker isolate 隔离，可能在不同 isolate 重复拉取，但输出结果一致。
+
+### 验证
+
+```bash
+npm run check
+curl -sS -D - -o /dev/null "https://<worker>/combined/<token>"
+```
+
+正常时应返回 `200`、`content-type: text/yaml`、`x-combined-total-count: 52`。
 
 ## 前端页面
 

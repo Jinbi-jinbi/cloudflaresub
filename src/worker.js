@@ -5,6 +5,17 @@
 // Optional:
 // - Secret/Variable: SUB_LINK_SECRET (legacy long-token compatibility)
 
+import {
+  buildContentDisposition,
+  buildWarningHeader,
+  CombinedError,
+  getCombinedSubscription,
+  readCombinedSettings,
+  resolveCombinedSettings,
+  verifyCombinedToken,
+} from './combined.js';
+import { renderCombinedProfilePage } from './combinedPage.js';
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
@@ -553,6 +564,63 @@ async function handleSub(url, env) {
   return text(renderRaw(nodes), 200, 'text/plain; charset=utf-8');
 }
 
+async function handleCombined(url, env) {
+  const segments = url.pathname.split('/').filter(Boolean);
+  let token = '';
+  try {
+    token = decodeURIComponent(segments[1] || '');
+  } catch {
+    return text('Forbidden: invalid token', 403);
+  }
+
+  const settings = resolveCombinedSettings(readCombinedSettings(env));
+  if (!settings.token) {
+    return text('Combined subscription is not configured (missing COMBINED_SUB_TOKEN)', 500);
+  }
+  if (!verifyCombinedToken(settings.token, token)) {
+    return text('Forbidden: invalid token', 403);
+  }
+
+  if (segments[2] === 'ui') {
+    if (segments.length > 3) return text('not found', 404);
+    return new Response(renderCombinedProfilePage({ token }), {
+      status: 200,
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'access-control-allow-origin': '*',
+      },
+    });
+  }
+  if (segments.length > 2) return text('not found', 404);
+
+  try {
+    const result = await getCombinedSubscription(settings, {
+      selectedRules: url.searchParams.get('selectedRules') || '',
+      logger: console,
+    });
+    const headers = {
+      'content-type': 'text/yaml; charset=utf-8',
+      'cache-control': `private, max-age=${settings.cacheTtlSeconds}`,
+      'content-disposition': buildContentDisposition(url.searchParams.get('name')),
+      'x-combined-vmess-count': String(result.counts.vmess),
+      'x-combined-vless-count': String(result.counts.vless),
+      'x-combined-hysteria2-count': String(result.counts.hysteria2),
+      'x-combined-total-count': String(result.counts.total),
+      'access-control-allow-origin': '*',
+    };
+    const warning = buildWarningHeader(result.warnings);
+    if (warning) headers.warning = warning;
+    return new Response(result.yaml, { status: 200, headers });
+  } catch (error) {
+    if (error instanceof CombinedError) {
+      return text(error.message, error.status);
+    }
+    console.error('[combined] unexpected error:', error?.message || error);
+    return text('Failed to build combined subscription', 500);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -569,6 +637,10 @@ export default {
 
     if (request.method === 'POST' && url.pathname === '/api/generate') {
       return handleGenerate(request, env, url);
+    }
+
+    if (request.method === 'GET' && url.pathname.startsWith('/combined/')) {
+      return handleCombined(url, env);
     }
 
     if (request.method === 'GET' && url.pathname.startsWith('/sub/')) {
