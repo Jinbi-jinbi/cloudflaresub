@@ -172,19 +172,20 @@ assert.ok(groupNames.has('VMess 优选 IP'));
 assert.ok(groupNames.has('VLESS Reality'));
 assert.ok(groupNames.has('Hysteria2 UDP'));
 assert.ok(parsedCombined.rules.includes('DOMAIN-SUFFIX,netflix.com,🚀 节点选择'));
-assert.equal(parsedCombined.rules.at(-1), 'MATCH,🚀 节点选择');
+assert.equal(parsedCombined.rules.at(-1), 'MATCH,DIRECT');
 
 assert.deepEqual(normalizeSelectedRules('streaming'), [
   'Streaming',
   'Youtube',
   'Bilibili',
   'AI Services',
-  'Non-China',
   'Location:CN',
   'Private',
 ]);
 assert.ok(buildCombinedRules(['Streaming']).includes('DOMAIN-SUFFIX,netflix.com,🚀 节点选择'));
 assert.ok(buildCombinedRules(['Unknown']).includes('GEOIP,CN,DIRECT'));
+assert.equal(buildCombinedRules(['All Traffic']).at(-1), 'MATCH,🚀 节点选择');
+assert.equal(buildCombinedRules(['Streaming']).at(-1), 'MATCH,DIRECT');
 
 assert.equal(verifyCombinedToken('token-123', 'token-123'), true);
 assert.equal(verifyCombinedToken('token-123', 'token-124'), false);

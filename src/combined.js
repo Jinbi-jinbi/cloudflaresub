@@ -34,7 +34,7 @@ const RULE_CATEGORIES = Object.freeze({
     'IP-CIDR,169.254.0.0/16,DIRECT,no-resolve',
   ],
   'Location:CN': ['GEOIP,CN,DIRECT'],
-  'Non-China': [],
+  'Non-China': [`GEOIP,!CN,${RULE_TARGET}`],
   Streaming: [
     `DOMAIN-SUFFIX,netflix.com,${RULE_TARGET}`,
     `DOMAIN-SUFFIX,disneyplus.com,${RULE_TARGET}`,
@@ -107,6 +107,8 @@ const RULE_CATEGORIES = Object.freeze({
     `DOMAIN-SUFFIX,paypal.com,${RULE_TARGET}`,
     `DOMAIN-SUFFIX,stripe.com,${RULE_TARGET}`,
   ],
+  // Empty on purpose: selecting it only changes the final MATCH target.
+  'All Traffic': [],
 });
 
 const RULE_ORDER = Object.freeze([
@@ -128,6 +130,7 @@ const RULE_ORDER = Object.freeze([
   'Apple',
   'Education',
   'Finance',
+  'All Traffic',
 ]);
 
 export const COMBINED_RULE_CATEGORIES = Object.freeze(
@@ -135,10 +138,12 @@ export const COMBINED_RULE_CATEGORIES = Object.freeze(
 );
 
 export const COMBINED_RULE_PRESETS = Object.freeze({
-  streaming: ['Streaming', 'Youtube', 'Bilibili', 'AI Services', 'Non-China', 'Location:CN', 'Private'],
-  download: ['GitHub', 'Cloud Services', 'Telegram', 'Non-China', 'Location:CN', 'Private'],
+  // Explicit-service profiles stay narrow; select "All Traffic" to proxy
+  // everything, or "Non-China" to proxy every non-CN destination.
+  streaming: ['Streaming', 'Youtube', 'Bilibili', 'AI Services', 'Location:CN', 'Private'],
+  download: ['GitHub', 'Cloud Services', 'Telegram', 'Location:CN', 'Private'],
   all: [...RULE_ORDER],
-  minimal: ['Private', 'Location:CN'],
+  minimal: ['Private', 'Location:CN', 'All Traffic'],
 });
 
 export class CombinedError extends Error {
@@ -722,7 +727,8 @@ export function buildCombinedRules(selectedRules) {
     rules.push(...RULE_CATEGORIES[name]);
   }
   if (!rules.length) rules.push(...COMBINED_RULE_PRESETS.minimal.flatMap((name) => RULE_CATEGORIES[name]));
-  rules.push(`MATCH,${GROUP_SELECT}`);
+  const finalTarget = selected.includes('All Traffic') ? GROUP_SELECT : 'DIRECT';
+  rules.push(`MATCH,${finalTarget}`);
   return rules;
 }
 

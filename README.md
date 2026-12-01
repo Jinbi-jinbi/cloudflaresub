@@ -213,6 +213,8 @@ npm run deploy
 
 `selectedRules` 只接受页面内置的规则分类；未知项会被忽略。`name` 只用于 `Content-Disposition` 文件名，不参与缓存。
 
+规则预设默认只代理明确选中的服务，未命中的流量走 `DIRECT`；需要全局代理时勾选 `All Traffic`，需要“非中国流量走代理”时勾选 `Non-China`。`All Traffic` 会把最后的 `MATCH` 指向 `🚀 节点选择`。
+
 ### 错误与安全
 
 - 缺少配置：`500`；token 错误：`403`；订阅源 HTTP/网络/解析失败：`502`。
